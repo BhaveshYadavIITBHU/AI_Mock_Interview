@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api';
+import { loadVisionModel, analyzeFrame } from '../utils/visionProctor';
 
 export default function Session() {
   const { id } = useParams();
@@ -41,6 +42,16 @@ export default function Session() {
   const warnings = useRef(0);
   const [violationCount, setViolationCount] = useState(0);
   const [isProctoringActive, setIsProctoringActive] = useState(false);
+
+  // --- TENSORFLOW.JS / COCO-SSD VISION PROCTORING ---
+  const [visionModel, setVisionModel] = useState(null);
+  const [visionStatus, setVisionStatus] = useState('Initializing AI Vision...');
+  const [visionBadgeDot, setVisionBadgeDot] = useState('bg-yellow-400');
+  const consecutiveAbsences = useRef(0);
+  const lastViolationTime = useRef(0);
+
+  // System is ready only when BOTH camera and AI vision neural net are active
+  const isSystemReady = cameraActive && Boolean(visionModel);
   
   // Ref preventing stale closures in anti-cheat / timer callbacks
   const latestQuestions = useRef(questions);
@@ -207,45 +218,73 @@ export default function Session() {
     }
   };
 
-  // --- ANTI-CHEAT SYSTEM ---
+  // --- LOAD TENSORFLOW.JS COCO-SSD MODEL ---
+  useEffect(() => {
+    let isMounted = true;
+    loadVisionModel()
+      .then((loadedModel) => {
+        if (isMounted) {
+          setVisionModel(loadedModel);
+          setVisionStatus('AI Vision Ready');
+          setVisionBadgeDot('bg-green-400');
+        }
+      })
+      .catch((err) => {
+        console.warn('COCO-SSD Model load failed:', err);
+        if (isMounted) {
+          setVisionStatus('AI Vision Offline');
+          setVisionBadgeDot('bg-gray-500');
+        }
+      });
+
+    return () => { isMounted = false; };
+  }, []);
+
+  // --- ANTI-CHEAT & PROCTORING SYSTEM ---
+  const handleViolation = (reason = "You left fullscreen or switched tabs!") => {
+    const now = Date.now();
+    // Debounce strikes: prevent rapid cascade within 4 seconds
+    if (now - lastViolationTime.current < 4000) return;
+    lastViolationTime.current = now;
+
+    if (warnings.current === 0) {
+      warnings.current = 1;
+      setViolationCount(1);
+      toast.error(
+        `WARNING (1/3): ${reason} (2 chances remaining)`,
+        { duration: 6000 }
+      );  
+    }
+    else if (warnings.current === 1) {
+      warnings.current = 2;
+      setViolationCount(2);
+      toast.error(
+        `WARNING (2/3): ${reason} (1 chance remaining before auto-submit)`,
+        { duration: 6000 }
+      );
+    }
+    else if (warnings.current >= 2) {
+      warnings.current = 3;
+      setViolationCount(3);
+      toast.error(`FINAL VIOLATION (3/3): ${reason} Submitting assessment.`);
+      handleSubmitFinal(true); 
+    }
+  };
+
+  // Browser event monitoring (Fullscreen & Tab switching)
   useEffect(() => {
     if (!isProctoringActive) return;
 
-    const handleViolation = () => {
-        if (warnings.current === 0) {
-            warnings.current = 1;
-            setViolationCount(1);
-            toast.error(
-              "WARNING (1/3): You left fullscreen or switched tabs! You have 2 chances remaining before automatic submission.",
-              { duration: 6000 }
-            );  
-        }
-        else if (warnings.current === 1) {
-            warnings.current = 2;
-            setViolationCount(2);
-            toast.error(
-              "WARNING (2/3): Second violation detected! One more violation will automatically submit your assessment.",
-              { duration: 6000 }
-            );
-        }
-        else if (warnings.current >= 2) {
-            warnings.current = 3;
-            setViolationCount(3);
-            toast.error("FINAL VIOLATION (3/3): Automatically submitting your assessment to the AI.");
-            handleSubmitFinal(true); 
-        }
-    };
-
     const onFullscreenChange = () => {
-        if (!document.fullscreenElement) handleViolation();
+      if (!document.fullscreenElement) handleViolation("Exited fullscreen mode!");
     };
 
     const onVisibilityChange = () => {
-      if (document.hidden) handleViolation();
+      if (document.hidden) handleViolation("Switched browser tab or minimized window!");
     };
 
     const onBlur = () => {
-      handleViolation();
+      handleViolation("Lost window focus (clicked outside application)!");
     };
 
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -253,11 +292,53 @@ export default function Session() {
     window.addEventListener('blur', onBlur);
 
     return () => {
-        document.removeEventListener('fullscreenchange', onFullscreenChange);
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-        window.removeEventListener('blur', onBlur);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onBlur);
     };
-  }, [isProctoringActive]); 
+  }, [isProctoringActive]);
+
+  // AI Computer Vision monitoring loop (TensorFlow.js + COCO-SSD)
+  useEffect(() => {
+    if (!isProctoringActive || !visionModel || !cameraActive) return;
+
+    const interval = setInterval(async () => {
+      if (!videoRef.current || videoRef.current.readyState < 2) return;
+
+      const analysis = await analyzeFrame(visionModel, videoRef.current);
+
+      if (analysis.status === 'CLEAR') {
+        consecutiveAbsences.current = 0;
+        setVisionStatus(`Candidate Verified (${analysis.personCount} in view)`);
+        setVisionBadgeDot('bg-green-400');
+      } else if (analysis.status === 'VIOLATION') {
+        const topViolation = analysis.violations[0];
+
+        if (topViolation.type === 'ABSENT') {
+          consecutiveAbsences.current += 1;
+          setVisionStatus('No candidate in camera frame');
+          setVisionBadgeDot('bg-yellow-400');
+
+          // Require 2 consecutive absences (~3.6s) to avoid false positives on blinks/head turns
+          if (consecutiveAbsences.current >= 2) {
+            handleViolation('Candidate not visible in webcam view!');
+          }
+        } else if (topViolation.type === 'MULTIPLE_PERSONS') {
+          consecutiveAbsences.current = 0;
+          setVisionStatus(`Alert: ${topViolation.message}`);
+          setVisionBadgeDot('bg-red-500');
+          handleViolation('Multiple people detected in camera frame!');
+        } else if (topViolation.type === 'CELL_PHONE') {
+          consecutiveAbsences.current = 0;
+          setVisionStatus('Alert: Mobile phone detected');
+          setVisionBadgeDot('bg-red-500');
+          handleViolation('Unauthorized mobile device detected!');
+        }
+      }
+    }, 1800);
+
+    return () => clearInterval(interval);
+  }, [isProctoringActive, visionModel, cameraActive]); 
 
   // --- FETCH QUESTIONS ---
   useEffect(() => {
@@ -332,6 +413,15 @@ export default function Session() {
   };
 
   const handleStart = async () => {
+    if (!isSystemReady) {
+      if (!cameraActive) {
+        toast.error("Camera access is required before beginning the assessment.");
+      } else if (!visionModel) {
+        toast.error("Please wait, AI Vision neural net is still initializing.");
+      }
+      return;
+    }
+
     try {
       if (containerRef.current) {
         await containerRef.current.requestFullscreen();
@@ -484,6 +574,14 @@ export default function Session() {
               className="absolute inset-0 w-full h-full object-cover"
               style={{ transform: 'scaleX(-1)' }} 
             />
+            {/* Live AI Vision Proctor Status Badge */}
+            <div className="absolute bottom-1.5 left-2 right-2 bg-black/80 backdrop-blur-xs px-2 py-1 rounded text-[10px] flex items-center justify-between border border-gray-800">
+              <span className="flex items-center gap-1.5 truncate">
+                <span className={`w-1.5 h-1.5 rounded-full ${visionBadgeDot} animate-pulse`}></span>
+                <span className="text-gray-300 font-medium truncate">{visionStatus}</span>
+              </span>
+              <span className="text-gray-500 text-[9px] uppercase font-mono tracking-tight">COCO-SSD</span>
+            </div>
           </div>
         </div>
 
@@ -527,19 +625,68 @@ export default function Session() {
         {!isReady ? (
           /* System Check Screen */
           <div className="flex-grow flex flex-col items-center justify-center text-center max-w-lg mx-auto">
-            <div className="w-16 h-16 bg-blue-600/20 text-blue-500 rounded-full flex items-center justify-center mb-6">
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+            <div className={`w-16 h-16 rounded-full flex items-center justify-center mb-6 transition-colors ${
+              isSystemReady ? 'bg-green-600/20 text-green-400' : 'bg-blue-600/20 text-blue-400'
+            }`}>
+              {isSystemReady ? (
+                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              ) : (
+                <div className="w-7 h-7 border-3 border-blue-400 border-t-transparent rounded-full animate-spin"></div>
+              )}
             </div>
-            <h1 className="text-3xl font-bold mb-4 text-white">System Check Complete</h1>
-            <p className="text-gray-400 mb-8 leading-relaxed">
-              Your camera is active and proctoring is enabled. You have <strong>30 minutes</strong> to complete <strong>{questions.length} questions</strong> (10 MCQs + 5 Technical open-ended).
-              Leaving full-screen or switching tabs more than 2 times (3 strikes) will automatically submit your assessment.
+
+            <h1 className="text-3xl font-bold mb-3 text-white">
+              {isSystemReady ? "System Check Complete" : "Initializing AI Proctor..."}
+            </h1>
+
+            {/* Calibration Checklist Badges */}
+            <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
+              <span className={`px-3 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition-all ${
+                cameraActive 
+                  ? 'bg-green-950/40 border-green-800 text-green-400' 
+                  : 'bg-yellow-950/40 border-yellow-800 text-yellow-400'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${cameraActive ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'}`}></span>
+                {cameraActive ? 'Camera Connected' : 'Connecting Camera...'}
+              </span>
+
+              <span className={`px-3 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition-all ${
+                visionModel 
+                  ? 'bg-green-950/40 border-green-800 text-green-400' 
+                  : 'bg-blue-950/40 border-blue-800 text-blue-400'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${visionModel ? 'bg-green-400' : 'bg-blue-400 animate-pulse'}`}></span>
+                {visionModel ? 'AI Vision Ready' : 'Loading COCO-SSD Model...'}
+              </span>
+            </div>
+
+            <p className="text-gray-400 mb-8 leading-relaxed text-sm">
+              {isSystemReady ? (
+                <>Your camera is active and AI proctoring is verified. You have <strong>30 minutes</strong> to complete <strong>{questions.length} questions</strong>. Leaving fullscreen or switching tabs 3 times will automatically submit your assessment.</>
+              ) : (
+                <>Please wait while the neural network initializes in your browser. The assessment unlocks automatically once camera and AI vision calibration passes.</>
+              )}
             </p>
+
             <button 
               onClick={handleStart}
-              className="px-8 py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-lg transition-all w-full shadow-lg shadow-blue-900/20 cursor-pointer"
+              disabled={!isSystemReady}
+              className={`px-8 py-4 rounded-lg font-bold text-lg transition-all w-full flex items-center justify-center gap-3 ${
+                isSystemReady
+                  ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/20 cursor-pointer active:scale-[0.99]'
+                  : 'bg-gray-800/80 text-gray-500 border border-gray-800 cursor-not-allowed opacity-75'
+              }`}
             >
-              I am ready, Begin Assessment
+              {!isSystemReady ? (
+                <>
+                  <div className="w-5 h-5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+                  <span>Waiting for AI Vision to Initialize...</span>
+                </>
+              ) : (
+                <span>I am ready, Begin Assessment</span>
+              )}
             </button>
           </div>
         ) : (

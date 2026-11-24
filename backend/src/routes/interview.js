@@ -168,12 +168,40 @@ router.post('/generate', authenticateToken, upload.single('resume'), async (req,
 });
 
 // ---------------------------------------------------------
-// 2. GET INTERVIEW HISTORY
+// 2. GET INTERVIEW HISTORY (Supports optional pagination)
 // ---------------------------------------------------------
 router.get('/history', authenticateToken, async (req, res) => {
     try {
+        const hasPagination = req.query.page || req.query.limit;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 20;
+        const skip = (page - 1) * limit;
+        const userId = req.user.userId || req.user.id;
+
+        if (hasPagination) {
+            const [history, total] = await Promise.all([
+                prisma.interview.findMany({
+                    where: { userId },
+                    include: { questions: true },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit
+                }),
+                prisma.interview.count({ where: { userId } })
+            ]);
+            return res.json({
+                data: history,
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit)
+                }
+            });
+        }
+
         const history = await prisma.interview.findMany({
-            where: { userId: req.user.userId || req.user.id },
+            where: { userId },
             include: { questions: true },
             orderBy: { createdAt: 'desc' }
         });
@@ -300,33 +328,33 @@ router.post('/session/:id/submit', authenticateToken, async (req, res) => {
             return res.status(500).json({ error: "AI grading output failed structural validation checks." });
         }
 
-        // 3) Save overall calculated score
-        await prisma.interview.update({
-            where: { id: interviewId },
-            data: { score: evaluationData.overallScore }
-        });
-
-        // 4) Write user answers alongside AI ratings and feedback back to Question entries (scoped to this interview)
+        // 3) Atomically save overall score AND all question feedback in a single database transaction
         const validQuestionIds = new Set(interview.questions.map(q => q.id));
 
-        await Promise.all(
-            answers
-                .filter(userAns => validQuestionIds.has(userAns.id))
-                .map(async (userAns) => {
-                    const matchingEval = evaluationData.evaluations.find(
-                        (ev) => String(ev.questionId) === String(userAns.id)
-                    );
+        const questionUpdates = answers
+            .filter(userAns => validQuestionIds.has(userAns.id))
+            .map((userAns) => {
+                const matchingEval = evaluationData.evaluations.find(
+                    (ev) => String(ev.questionId) === String(userAns.id)
+                );
 
-                    return prisma.question.update({
-                        where: { id: userAns.id },
-                        data: {
-                            answer: userAns.answer || "", 
-                            rating: matchingEval ? matchingEval.rating : 0, 
-                            aiFeedback: matchingEval ? matchingEval.feedback : "No feedback generated." 
-                        }
-                    });
-                })
-        );
+                return prisma.question.update({
+                    where: { id: userAns.id },
+                    data: {
+                        answer: userAns.answer || "", 
+                        rating: matchingEval ? matchingEval.rating : 0, 
+                        aiFeedback: matchingEval ? matchingEval.feedback : "No feedback generated." 
+                    }
+                });
+            });
+
+        await prisma.$transaction([
+            prisma.interview.update({
+                where: { id: interviewId },
+                data: { score: evaluationData.overallScore }
+            }),
+            ...questionUpdates
+        ]);
 
         res.json({ score: evaluationData.overallScore });
     } catch (error) {

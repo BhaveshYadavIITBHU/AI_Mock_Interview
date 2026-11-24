@@ -4,6 +4,7 @@
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/Vite-8.1-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/TensorFlow.js-COCO--SSD-FF6F00?style=for-the-badge&logo=tensorflow&logoColor=white" alt="TensorFlow.js" />
   <img src="https://img.shields.io/badge/Node.js-Express-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js Express" />
   <img src="https://img.shields.io/badge/Prisma-ORM-2D3748?style=for-the-badge&logo=prisma&logoColor=white" alt="Prisma" />
   <img src="https://img.shields.io/badge/PostgreSQL-Neon_Cloud-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
@@ -25,114 +26,112 @@
 
 ## 📖 Overview
 
-**NEXAI** is an enterprise-grade AI technical interview preparation and remote proctoring platform. Built for university candidates, engineering students, and software developers, NEXAI simulates rigorous placement and technical rounds with real-time AI question synthesis, webcam monitoring, speech-to-text voice answers, anti-cheat tab switch detection, and instant evaluation analytics.
+**NEXAI** is an autonomous, full-stack technical interview preparation and remote proctoring platform designed for university placements, engineering students, and software developers. 
 
----
-
-## ✨ Key Features
-
-### 🧠 1. Dynamic AI Question Synthesis
-- Powered by **Google Gemini AI** with automatic cascading fallback (`gemini-1.5-flash` $\to$ `gemini-3.6-flash` $\to$ `gemini-3.5-flash` $\to$ `gemini-flash-latest`).
-- Dynamically creates tailored sets of 5 questions combining **Multiple Choice Questions (MCQs)** and **In-Depth Technical / Coding Questions** matched to chosen tech stacks (React, Python, Node, Java, DSA, System Design) and difficulty levels (*Easy*, *Medium*, *Hard*).
-
-### 🛡️ 2. Real-Time Anti-Cheat Proctoring Room
-- **Candidate Webcam HUD**: Picture-in-picture live candidate video feed with recording indicators.
-- **Tab & Window Focus Enforcement**: Detects tab-switches, window blur events, or desktop switching.
-- **3-Strike Violation Flow**: Displays visual warning alerts with violation counters (`1/3`, `2/3`, `3/3`) before automatically terminating compromised sessions.
-- **30-Minute Countdown Timer**: Top-mounted proctoring clock turns yellow below 5 minutes, pulses red below 60 seconds, and executes graceful auto-submission on expiration.
-
-### 🎙️ 3. Candidate Voice Dictation & Code Sandbox
-- **Speech-to-Text**: Built-in **Web Speech API** (`webkitSpeechRecognition`) lets candidates dictate technical explanations hands-free with real-time transcription.
-- **Tab-Indentation Support**: Code editor textarea traps `Tab` keys to insert standard 2-space indentation without losing component focus.
-
-### 📊 4. Comprehensive Evaluation & Placement Readiness
-- **Interactive Score Dial**: Visual gauge from 0 to 100 with automated placement readiness tier classification:
-  - 🟢 **Placement Ready** ($\ge 80$)
-  - 🟡 **Proficient** ($60 - 79$)
-  - 🔴 **Needs Practice** ($< 60$)
-- **Sub-Metric Breakdown**: Separates objective MCQ accuracy from open-ended technical code quality and problem-solving depth.
-- **Filterable Review System**: Filter questions by *All*, *MCQs Only*, *Code / Detailed Only*, or *Needs Review* (ratings $< 7$).
-- **Actionable AI Feedback**: Shows candidate answer, model solution, constructive AI critique, and rating for every response.
-- **PDF Export**: Single-click "Print / Save PDF" report generation.
-
-### 📈 5. Visual Dashboard Analytics
-- **Historical Score Trajectory**: Interactive **Recharts** line graph mapping score progression across test sessions.
-- **Topic Competency Matrix**: Comparative bar chart evaluating candidate strength across varying technologies and domains.
-- **Session History**: Quick-access cards to instantly review previous evaluations and track improvement.
-
-### 🔒 6. Enterprise-Grade Security & Authentication
-- **Google OAuth 2.0**: Seamless single sign-on via Passport.js.
-- **Dual-Token Refresh Rotation**:
-  - Short-lived **15-minute JWT access tokens**.
-  - Long-lived **7-day HTTP-Only SameSite refresh tokens**.
-  - **Axios Response Interceptors**: Automatically catches expired tokens on 401/403 and performs seamless background token refreshes without candidate interruption.
-- **IDOR Protection**: All interview session queries and submissions are strictly validated against `userId: req.user.id`.
-- **Submission Idempotency**: Blocks duplicate test grading requests (`400 Bad Request`) to prevent score tampering and duplicate AI billing.
-- **DDoS & Rate Limiting**: `express-rate-limit` enforces quotas on AI generation endpoints (max 15 generation requests / 15 minutes).
-- **Hardened HTTP Headers**: Implemented with `helmet` and secure CORS whitelisting.
+Unlike traditional static mock interview portals that use pre-baked question banks, NEXAI dynamically crafts role-specific technical assessments using **Google Gemini AI**, enforces zero-server-overhead academic integrity using **on-device Computer Vision (TensorFlow.js + COCO-SSD)**, and computes comprehensive evaluation reports with dimensional feedback and code critique.
 
 ---
 
 ## 🏗️ System Architecture
 
+![System Architecture](img/system_architecture.png)
+
 ```mermaid
 flowchart TD
-    subgraph Client["Frontend Client (Vercel)"]
-        UI["React 19 + Vite UI"]
-        Axios["Axios Interceptor (Silent Token Refresh)"]
-        Voice["Web Speech API (Voice Dictation)"]
-        Cam["MediaStream Webcam HUD"]
+    subgraph Client["Frontend Client (React 19 + Vite + Tailwind CSS)"]
+        UI["Interactive Interview Room"]
+        TF["TensorFlow.js + COCO-SSD (On-Device Vision)"]
+        Speech["Web Speech API (Voice Dictation)"]
+        Axios["Axios (Silent JWT Token Rotation Interceptor)"]
     end
 
-    subgraph Server["Backend API (Render)"]
-        Express["Express.js Server"]
-        Auth["Passport.js Google OAuth & JWT"]
-        Limiter["Express Rate Limiter"]
-        Security["Helmet & CORS Whitelist"]
-        Passport["Google OAuth Strategy"]
+    subgraph Server["Backend API (Express.js on Node.js)"]
+        Gateway["API Gateway & Rate Limiter"]
+        Auth["Passport.js Google OAuth 2.0 & JWT"]
+        Service["Interview Generation & Grading Service"]
+        Tx["Prisma $transaction (ACID Consistent)"]
     end
 
-    subgraph Data["Data & AI Layer"]
-        Gemini["Google Gemini AI API"]
-        Prisma["Prisma ORM"]
+    subgraph External["External Cloud & AI Services"]
+        Gemini["Google Gemini 1.5 Flash / Pro (Resilient Cascade)"]
         NeonDB[("Neon Cloud PostgreSQL")]
     end
 
-    UI -->|HTTPS Requests + Bearer Token| Express
-    Axios -->|POST /api/auth/refresh| Express
-    Express --> Limiter
-    Limiter --> Security
-    Security --> Auth
-    Auth <-->|Verify ID & Profile| Passport
-    Express -->|Prisma Client| NeonDB
-    Express -->|Generative AI Prompting| Gemini
+    UI -->|HTTPS Requests + Bearer Access Token| Gateway
+    TF -->|Real-Time Detection Alerts| UI
+    Speech -->|Hands-Free Voice Ingestion| UI
+    Axios -->|POST /api/auth/refresh with HttpOnly Cookie| Gateway
+    Gateway --> Auth --> Service
+    Service -->|Dynamic Prompt + Schema Guard| Gemini
+    Service -->|Atomic Writes & Cascades| Tx --> NeonDB
 ```
+
+---
+
+## ✨ Key Features
+
+### 🧠 1. Dynamic AI Question Synthesis & Strict JSON Schema
+- **Google Gemini 1.5 Engine** with automated fallback cascade (`gemini-1.5-flash` $\to$ `gemini-1.5-pro` $\to$ `gemini-3.6-flash`).
+- Ingests candidate profile (Target Job Role, Experience Level, Core Tech Stack) and optional uploaded PDF Resume text.
+- Generates a balanced 15-question technical assessment:
+  - **10 Multiple Choice Questions (MCQs)** with 4 distinct options.
+  - **5 In-Depth Open-Ended Technical / Coding Challenges**.
+- **Defensive Parsing:** Enforces strict machine-parseable JSON with regex cleansing to eliminate conversational markdown fences.
+
+### 🛡️ 2. Real-Time Computer Vision Anti-Cheat Proctoring (TensorFlow.js)
+![Proctoring State Machine](img/proctoring_state_machine.png)
+- **Edge Object Detection:** Integrates `@tensorflow/tfjs` and `@tensorflow-models/coco-ssd` running directly in the candidate's browser via WebGL (zero server GPU cost).
+- **Candidate Presence Tracking:** Detects candidate absence and alerts if the user leaves the webcam frame (with a 2-cycle debounce to filter out natural blinks/head turns).
+- **Multiple Person Detection:** Immediately flags unauthorized secondary assistance or additional faces.
+- **Unauthorized Gadget Detection:** Identifies contraband devices (`cell phone`, `laptop`, `book`).
+- **Browser State Enforcement:** Uses HTML5 `visibilitychange`, window `blur`, and the Fullscreen API.
+- **3-Strike Termination Engine:** Logs progressive warnings (`1/3`, `2/3`) and automatically terminates compromised sessions on strike 3.
+- **System Check Gate:** Locks the assessment start button until both camera hardware and the AI vision neural network are verified and active.
+
+### 🎙️ 3. Hands-Free Voice Dictation & Code Sandbox
+- **Speech-to-Text Transcription:** Integrated **Web Speech API** (`webkitSpeechRecognition`) enables candidates to verbally explain algorithms, system design trade-offs, and architecture.
+- **Tab-Indentation Support:** Textarea captures `Tab` keystrokes to insert standard 2-space code indentation without losing component focus.
+
+### 📊 4. ACID Transactional Grading & Deep Evaluation
+- **Atomic Database Commit:** Uses **`prisma.$transaction([ ... ])`** to atomically commit the interview aggregate score alongside all individual question ratings and AI feedback. Eliminates partial grading inconsistencies.
+- **Dimensional Performance Scoring:** Evaluates answers against industry benchmarks (0–100 total score, 0–10 rating per question).
+- **Placement Readiness Tiers:**
+  - 🟢 **Placement Ready** ($\ge 80$)
+  - 🟡 **Proficient** ($60 - 79$)
+  - 🔴 **Needs Practice** ($< 60$)
+- **Filterable Post-Interview Breakdown:** Review by *All*, *MCQs Only*, *Code Only*, or *Needs Review*.
+
+### 🔒 5. Enterprise-Grade Security Architecture
+![Dual Token Auth Flow](img/dual_token_auth_flow.png)
+- **Google OAuth 2.0**: Single Sign-On via Passport.js strategy.
+- **Dual-Token JWT Rotation**:
+  - Short-lived **15-minute Access Token** passed via `Authorization: Bearer` in memory (mitigating XSS).
+  - Long-lived **7-day Refresh Token** stored in an `httpOnly, secure, sameSite: none` cookie (mitigating CSRF).
+  - **Silent Refresh Interceptor**: Axios interceptor automatically catches 401s and refreshes tokens transparently.
+- **IDOR Protection:** All session queries and submissions validate `userId === req.user.userId`.
+- **Submission Idempotency:** Guard prevents duplicate grading attempts and score manipulation.
+- **Rate Limiting:** `express-rate-limit` enforces quotas on AI generation endpoints (max 15 requests / 15 minutes).
+
+---
+
+## 🔁 End-to-End Request Pipeline
+
+![Pipeline Flow](img/pipeline_flow.png)
 
 ---
 
 ## 🛠️ Technology Stack
 
-### Frontend
-- **Framework**: [React 19](https://react.dev/) + [Vite](https://vitejs.dev/)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
-- **Charts & Data Viz**: [Recharts](https://recharts.org/)
-- **Routing**: [React Router v7](https://reactrouter.com/)
-- **HTTP Client**: [Axios](https://axios-http.com/) (with automatic credentials and refresh interceptors)
-- **Forms & State**: [React Hook Form](https://react-hook-form.com/), [TanStack React Query](https://tanstack.com/query)
-- **Notifications**: [React Hot Toast](https://react-hot-toast.com/)
-- **Icons**: [Lucide React](https://lucide.dev/)
-
-### Backend
-- **Runtime**: [Node.js](https://nodejs.org/) (ES6+ / CommonJS)
-- **Framework**: [Express 5](https://expressjs.com/)
-- **Authentication**: [Passport.js](http://www.passportjs.org/), [passport-google-oauth20](https://www.passportjs.org/packages/passport-google-oauth20/), [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken)
-- **Database & ORM**: [Prisma ORM](https://www.prisma.io/) with [Neon PostgreSQL](https://neon.tech/)
-- **AI Engine**: [@google/generative-ai SDK](https://www.npmjs.com/package/@google/generative-ai) (Gemini models)
-- **Security**: [Helmet](https://helmetjs.github.io/), [cookie-parser](https://www.npmjs.com/package/cookie-parser), [cors](https://www.npmjs.com/package/cors), [express-rate-limit](https://www.npmjs.com/package/express-rate-limit)
-
-### Infrastructure & DevOps
-- **Containerization**: Docker, Docker Compose (PostgreSQL, Express API, Nginx frontend)
-- **Hosting**: Vercel (Frontend), Render (Backend), Neon (Database)
+| Domain | Technology / Tool | Purpose |
+| :--- | :--- | :--- |
+| **Frontend** | React 19, Vite 8.1, Tailwind CSS v4 | High-performance reactive UI with instant hot module replacement |
+| **Computer Vision** | `@tensorflow/tfjs`, `@tensorflow-models/coco-ssd` | Client-side real-time object & person detection |
+| **Data Viz** | Recharts, Lucide React | Visual candidate progression curves & topic distribution radar |
+| **Backend** | Node.js, Express.js 5 | RESTful API Gateway and business logic orchestration |
+| **Database & ORM** | PostgreSQL (Neon Cloud), Prisma ORM | Relational data persistence with strict foreign key constraints & cascading deletes |
+| **AI / LLM** | Google Gemini 1.5 Flash / Pro (`@google/generative-ai`) | Dynamic interview question generation & candidate evaluation |
+| **Security** | Passport.js, JWT, Helmet, Cookie-Parser, CORS | Enterprise authentication, token rotation, and HTTP hardening |
+| **Testing** | Pytest, Node Test Runner | Characterization test suite validating auth, proctoring, and data integrity |
 
 ---
 
@@ -142,38 +141,43 @@ flowchart TD
 AI-Mock-Interview/
 ├── backend/
 │   ├── prisma/
-│   │   └── schema.prisma         # Database schema (User, Interview, Question)
+│   │   └── schema.prisma         # PostgreSQL schema (User, Interview, Question)
 │   ├── src/
 │   │   ├── config/
-│   │   │   └── passport.js       # Google OAuth 2.0 Passport strategy
+│   │   │   └── passport.js       # Google OAuth 2.0 strategy configuration
 │   │   ├── middleware/
-│   │   │   └── auth.js           # JWT verification middleware
+│   │   │   └── authMiddleware.js # JWT verification middleware
 │   │   ├── routes/
-│   │   │   ├── auth.js           # Google login, refresh token, logout, me
-│   │   │   └── interview.js      # Generate questions, submit test, get report
-│   │   └── server.js             # Express app setup, CORS, rate limits, routes
-│   ├── .env.example              # Backend environment template
-│   ├── Dockerfile                # Production Node backend Dockerfile
+│   │   │   ├── auth.js           # OAuth callback, token refresh, logout, profile
+│   │   │   └── interview.js      # AI generation, atomic grading, paginated history
+│   │   └── server.js             # Express app setup, rate limiting, CORS whitelist
+│   ├── .env.example              # Backend environment variables template
 │   └── package.json
 │
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
-│   │   │   └── Navbar.jsx        # Navigation bar, auth state, logout
+│   │   │   ├── Navbar.jsx        # Navigation bar & auth change listener
+│   │   │   └── TopLoader.jsx     # Navigation progress indicator
 │   │   ├── pages/
-│   │   │   ├── Landing.jsx       # Hero page and Google Sign-in
-│   │   │   ├── Dashboard.jsx     # Analytics, progression charts, history
-│   │   │   ├── Session.jsx       # Proctored exam room, timer, webcam, dictation
-│   │   │   └── Result.jsx        # Evaluation report, score dial, PDF export
-│   │   ├── api.js                # Configured Axios with automatic token refresh
-│   │   ├── App.jsx               # Route definitions
+│   │   │   ├── Landing.jsx       # Hero landing page & Google OAuth trigger
+│   │   │   ├── Dashboard.jsx     # Candidate performance charts & history
+│   │   │   ├── Interview.jsx     # Interview configuration & resume uploader
+│   │   │   ├── Session.jsx       # Proctored room, vision HUD, timer, sandbox
+│   │   │   └── Result.jsx        # Detailed report card & PDF export
+│   │   ├── utils/
+│   │   │   └── visionProctor.js  # TensorFlow.js COCO-SSD detection engine
+│   │   ├── api.js                # Custom Axios instance with silent token refresh
+│   │   ├── App.jsx               # Client-side routes
 │   │   └── main.jsx
-│   ├── .env.example              # Frontend environment template
-│   ├── Dockerfile                # Production Nginx frontend Dockerfile
-│   └── package.json
+│   ├── package.json
+│   └── vite.config.js
 │
-├── docker-compose.yml            # Multi-container orchestration (DB + API + Web)
-└── README.md                     # Documentation
+├── tests/
+│   └── test_interview_api.py     # System & security characterization test suite
+├── img/                          # High-resolution architectural diagrams
+├── docker-compose.yml            # Container orchestration specification
+└── README.md                     # Platform documentation
 ```
 
 ---
@@ -181,11 +185,10 @@ AI-Mock-Interview/
 ## 🚀 Getting Started Locally
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher)
-- [npm](https://www.npmjs.com/)
-- PostgreSQL database (or free [Neon](https://neon.tech/) cloud instance)
-- Google Cloud OAuth 2.0 Credentials ([Google Cloud Console](https://console.cloud.google.com/apis/credentials))
-- Google Gemini API Key ([Google AI Studio](https://aistudio.google.com/app/apikey))
+- **Node.js** (v18 or higher) and **npm**
+- **PostgreSQL** database (or free [Neon Serverless PostgreSQL](https://neon.tech/))
+- **Google Cloud Console OAuth 2.0 Credentials** ([Google Cloud Console](https://console.cloud.google.com/apis/credentials))
+- **Google Gemini API Key** ([Google AI Studio](https://aistudio.google.com/app/apikey))
 
 ---
 
@@ -197,139 +200,67 @@ cd AI_Mock_Interview
 
 ---
 
-### Step 2: Configure Backend
+### Step 2: Backend Configuration
 
-1. Navigate to the backend directory:
+1. Navigate to the backend directory and install dependencies:
    ```bash
    cd backend
    npm install
    ```
 
-2. Create `.env` from `.env.example`:
-   ```bash
-   cp .env.example .env
-   ```
-
-3. Configure your `.env` variables:
+2. Create `.env` from template:
    ```env
-   DATABASE_URL="postgresql://username:password@host:5432/neondb?sslmode=require"
+   DATABASE_URL="postgresql://username:password@ep-host.neon.tech/neondb?sslmode=require"
    GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
    GOOGLE_CLIENT_SECRET="your-client-secret"
    GOOGLE_CALLBACK_URL="http://localhost:5000/api/auth/google/callback"
    FRONTEND_URL="http://localhost:5173"
-   JWT_SECRET="your-strong-jwt-secret"
-   JWT_REFRESH_SECRET="your-strong-jwt-refresh-secret"
+   JWT_SECRET="your-jwt-secret-key"
+   JWT_REFRESH_SECRET="your-jwt-refresh-secret-key"
    GEMINI_API_KEY="your-gemini-api-key"
    PORT=5000
    ```
 
-4. Push schema to database and generate Prisma Client:
+3. Push schema to database and generate Prisma Client:
    ```bash
    npx prisma db push
    npx prisma generate
    ```
 
-5. Start the backend development server:
+4. Start backend server:
    ```bash
    npm run dev
    ```
-   *The backend runs on `http://localhost:5000`.*
+   *Backend runs on `http://localhost:5000`.*
 
 ---
 
-### Step 3: Configure Frontend
+### Step 3: Frontend Configuration
 
-1. Open a new terminal tab and navigate to `frontend`:
+1. In a separate terminal, navigate to `frontend`:
    ```bash
    cd frontend
    npm install
    ```
 
-2. (Optional) Create `.env` if pointing to a custom backend:
-   ```env
-   VITE_API_BASE_URL=http://localhost:5000
-   ```
-   *(Defaults to `http://localhost:5000` in development and `https://ai-mock-interview-xnfn.onrender.com` in production builds automatically).*
-
-3. Start the Vite development server:
+2. Start the Vite development server:
    ```bash
    npm run dev
    ```
-   *The frontend runs on `http://localhost:5173`.*
+   *Frontend web app runs on `http://127.0.0.1:5173/`.*
 
 ---
 
-### Step 4: Run with Docker Compose (Alternative)
-
-To spin up the entire stack (PostgreSQL + Backend API + Frontend Nginx) with one command:
+### Step 4: Run Tests
 ```bash
-docker-compose up --build
-```
-- Frontend will be live on `http://localhost`
-- Backend API will be live on `http://localhost:5000`
-- PostgreSQL will be mapped to `localhost:5432`
-
----
-
-## 🔑 Google Cloud OAuth Setup
-
-To enable Google Sign-In, configure your OAuth 2.0 Client ID in [Google Cloud Console](https://console.cloud.google.com/):
-
-### 1. Authorized JavaScript Origins
-```
-http://localhost:5173
-http://localhost:5000
-https://ai-mock-interview-blue-eight.vercel.app
-https://ai-mock-interview-xnfn.onrender.com
-```
-
-### 2. Authorized Redirect URIs
-```
-http://localhost:5000/api/auth/google/callback
-https://ai-mock-interview-xnfn.onrender.com/api/auth/google/callback
+pytest tests/test_interview_api.py -v
 ```
 
 ---
 
-## 📡 API Reference
+## 👨‍💻 Author
 
-### Authentication Endpoints
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/auth/google` | Initiates Google OAuth 2.0 flow | No |
-| `GET` | `/api/auth/google/callback` | Google OAuth redirect callback | No |
-| `GET` | `/api/auth/me` | Fetch authenticated user profile | Yes (Bearer Token) |
-| `POST` | `/api/auth/refresh` | Silently issue fresh access token via HTTP-Only cookie | Refresh Token |
-| `POST` | `/api/auth/logout` | Clears refresh token cookie and ends session | Yes |
-
-### Interview & Proctoring Endpoints
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/interview/generate` | Generates 5 tailored AI interview questions | Yes (Bearer Token) |
-| `GET` | `/api/interview/session/:id` | Fetch specific interview session (with IDOR protection) | Yes (Bearer Token) |
-| `POST` | `/api/interview/session/:id/submit` | Submit answers for grading & AI evaluation | Yes (Bearer Token) |
-| `GET` | `/api/interview/history` | Retrieve user historical tests & score progression | Yes (Bearer Token) |
-
----
-
-## 🤝 Contributing
-
-Contributions, issues, and feature requests are welcome!
-
-1. Fork the project (`https://github.com/BhaveshYadavIITBHU/AI_Mock_Interview/fork`)
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is open source and available under the [ISC License](LICENSE).
-
----
-
-<p align="center">
-  Crafted with ❤️ by <a href="https://github.com/BhaveshYadavIITBHU">Bhavesh Yadav</a>
-</p>
+**Bhavesh Yadav**  
+*Indian Institute of Technology (BHU), Varanasi*  
+- **GitHub:** [@BhaveshYadavIITBHU](https://github.com/BhaveshYadavIITBHU)
+- **Project:** [AI_Mock_Interview](https://github.com/BhaveshYadavIITBHU/AI_Mock_Interview.git)

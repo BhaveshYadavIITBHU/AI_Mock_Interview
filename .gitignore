@@ -1,3 +1,33 @@
+# Dependencies
 node_modules/
+.pnp
+.pnp.js
+
+# Environment and Secrets
 .env
+.env.local
+.env.*.local
+
+# Production Build
 dist/
+build/
+
+# Python and Testing Caches
+.pytest_cache/
+__pycache__/
+*.pyc
+.coverage
+htmlcov/
+
+# Defense Guide Build Outputs & Internal Working Files
+outputs/
+fonts/
+content/
+facts.md
+scripts/patch_build.py
+scripts/build_defense_pdf.py
+scripts/qa_audit.py
+scripts/generate_diagrams.py
+scripts/concept_results.json
+scripts/run_concept_examples.py
+scripts/trace_e2e_request.py
