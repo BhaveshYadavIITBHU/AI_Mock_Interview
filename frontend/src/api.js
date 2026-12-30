@@ -1,34 +1,73 @@
 import axios from 'axios';
 
-// Custom Axios pointing to your backend
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD
+    ? 'https://ai-mock-interview-xnfn.onrender.com'
+    : 'http://localhost:5000');
+
+// In-memory access token storage prevents XSS token exfiltration from localStorage
+let accessToken = null;
+let refreshPromise = null;
+
+export function getAccessToken() {
+    return accessToken;
+}
+
+export function setAccessToken(token) {
+    accessToken = token || null;
+}
+
+export function clearAccessToken() {
+    accessToken = null;
+}
+
+/**
+ * Single-flight refresh helper: concurrent callers share one /api/auth/refresh request.
+ */
+export async function refreshAccessToken() {
+    if (!refreshPromise) {
+        refreshPromise = axios
+            .post(`${BASE_URL}/api/auth/refresh`, {}, { withCredentials: true })
+            .then((res) => {
+                const newAccessToken = res.data?.accessToken || null;
+                setAccessToken(newAccessToken);
+                window.dispatchEvent(new Event('authChange'));
+                return newAccessToken;
+            })
+            .catch((err) => {
+                clearAccessToken();
+                window.dispatchEvent(new Event('authChange'));
+                throw err;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
+}
+
+// Custom Axios instance pointing to the backend
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD 
-        ? 'https://ai-mock-interview-xnfn.onrender.com' 
-        : 'http://localhost:5000'),
-    withCredentials: true // Automatically passes HTTP-only cookies like refreshToken
+    baseURL: BASE_URL,
+    withCredentials: true // Sends HttpOnly refreshToken cookie automatically
 });
 
-// Request Interceptor: Attach accessToken to Authorization header
+// Request Interceptor: Attach in-memory accessToken to Authorization header
 api.interceptors.request.use((config) => {
-    const token = localStorage.getItem('accessToken');
-    if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
+    if (accessToken) {
+        config.headers.Authorization = `Bearer ${accessToken}`;
     }
     return config;
-}, (error) => {
-    return Promise.reject(error);
-});
+}, (error) => Promise.reject(error));
 
-// Response Interceptor: Seamlessly refresh expired access token and retry request
+// Response Interceptor: Silently refresh expired access token (single-flight) and retry
 api.interceptors.response.use(
     (response) => response,
     async (error) => {
         const originalRequest = error.config;
 
-        // If unauthorized/forbidden and request has not already been retried
         if (
             error.response &&
-            (error.response.status === 401 || error.response.status === 403) &&
+            error.response.status === 401 &&
             originalRequest &&
             !originalRequest._retry &&
             !originalRequest.url.includes('/api/auth/refresh') &&
@@ -37,23 +76,12 @@ api.interceptors.response.use(
             originalRequest._retry = true;
 
             try {
-                // Call refresh endpoint to exchange HTTP-only cookie for a fresh access token
-                const refreshResponse = await axios.post(
-                    `${api.defaults.baseURL}/api/auth/refresh`,
-                    {},
-                    { withCredentials: true }
-                );
-
-                const newAccessToken = refreshResponse.data.accessToken;
+                const newAccessToken = await refreshAccessToken();
                 if (newAccessToken) {
-                    localStorage.setItem('accessToken', newAccessToken);
                     originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
                     return api(originalRequest);
                 }
             } catch (refreshError) {
-                // Refresh token invalid or expired; log user out cleanly
-                localStorage.removeItem('accessToken');
-                window.dispatchEvent(new Event('authChange'));
                 return Promise.reject(refreshError);
             }
         }
@@ -63,4 +91,3 @@ api.interceptors.response.use(
 );
 
 export default api;
-

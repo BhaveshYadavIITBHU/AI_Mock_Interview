@@ -1,7 +1,6 @@
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 
 passport.use(new GoogleStrategy({
     clientID: process.env.GOOGLE_CLIENT_ID,
@@ -10,30 +9,34 @@ passport.use(new GoogleStrategy({
         ? "https://ai-mock-interview-xnfn.onrender.com/api/auth/google/callback"
         : "http://localhost:5000/api/auth/google/callback")
 },
-async(accessToken,refreshToken,profile,done)=>{
-    try{
-        //Check if the user already exits in our database
+async (accessToken, refreshToken, profile, done) => {
+    try {
+        const avatarUrl = profile.photos?.[0]?.value || null;
+
+        // Check if the user already exists in our database
         let user = await prisma.user.findUnique({
-            where:{googleId : profile.id}
+            where: { googleId: profile.id }
         });
 
-        // If they are new ,create an account for them
-
-        if(!user){ 
+        // If they are new, create an account for them
+        if (!user) {
             user = await prisma.user.create({
-                data:{
+                data: {
                     googleId: profile.id,
-                    name : profile.displayName,
+                    name: profile.displayName,
                     email: profile.emails[0].value,
+                    avatar: avatarUrl,
                 }
             });
+        } else if (!user.avatar && avatarUrl) {
+            user = await prisma.user.update({
+                where: { id: user.id },
+                data: { avatar: avatarUrl }
+            });
         }
-     
-     // Pass the user object to the next step
-       return done(null,user);
+
+        return done(null, user);
+    } catch (error) {
+        return done(error, null);
     }
-    catch(error){
-        return done(error,null);
-    }
-}
-));
+}));

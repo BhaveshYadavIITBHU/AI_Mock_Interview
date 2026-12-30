@@ -1,23 +1,22 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { getAccessToken, refreshAccessToken } from "../api";
 
 export default function Landing() {
-    const [token, setToken] = useState(null);
+    const [token, setToken] = useState(getAccessToken());
 
     useEffect(() => {
-        // Function to read fresh token status dynamically
         const checkToken = () => {
-            const activeToken = localStorage.getItem('accessToken');
-            setToken(activeToken);
+            setToken(getAccessToken());
         };
 
-        // Check initially when component mounts on browser screen
-        checkToken();
+        if (!getAccessToken()) {
+            refreshAccessToken()
+                .then((fresh) => setToken(fresh))
+                .catch(() => setToken(null));
+        }
 
-        // Listen for the global event broadcasted by Navbar logout
         window.addEventListener('authChange', checkToken);
-
-        // Clean up event listener when component unmounts to prevent memory leaks
         return () => {
             window.removeEventListener('authChange', checkToken);
         };

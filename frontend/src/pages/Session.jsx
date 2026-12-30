@@ -53,11 +53,19 @@ export default function Session() {
   // System is ready only when BOTH camera and AI vision neural net are active
   const isSystemReady = cameraActive && Boolean(visionModel);
   
-  // Ref preventing stale closures in anti-cheat / timer callbacks
+  // Refs preventing stale closures in anti-cheat / timer callbacks
   const latestQuestions = useRef(questions);
+  const localAnswerRef = useRef(localAnswer);
+  const currentIndexRef = useRef(currentIndex);
   useEffect(() => {
     latestQuestions.current = questions;
   }, [questions]);
+  useEffect(() => {
+    localAnswerRef.current = localAnswer;
+  }, [localAnswer]);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
 
   // Sync localAnswer whenever current question changes
   useEffect(() => {
@@ -73,10 +81,12 @@ export default function Session() {
         if (!confirmSubmit) return;
     }
 
-    // Ensure any unsaved local answer is committed
+    // Ensure any unsaved local answer is committed (reads refs to avoid stale closures)
+    const activeIdx = currentIndexRef.current;
+    const activeDraft = localAnswerRef.current;
     const finalQuestions = latestQuestions.current.map((q, idx) => {
-      if (idx === currentIndex) {
-        return { ...q, answer: localAnswer };
+      if (idx === activeIdx) {
+        return { ...q, answer: activeDraft };
       }
       return q;
     });
@@ -333,6 +343,16 @@ export default function Session() {
           setVisionStatus('Alert: Mobile phone detected');
           setVisionBadgeDot('bg-red-500');
           handleViolation('Unauthorized mobile device detected!');
+        } else if (topViolation.type === 'LAPTOP') {
+          consecutiveAbsences.current = 0;
+          setVisionStatus('Alert: Secondary laptop detected');
+          setVisionBadgeDot('bg-red-500');
+          handleViolation('Unauthorized secondary laptop detected!');
+        } else if (topViolation.type === 'NOTES') {
+          consecutiveAbsences.current = 0;
+          setVisionStatus('Alert: Reference material detected');
+          setVisionBadgeDot('bg-red-500');
+          handleViolation('Unauthorized notes or book detected!');
         }
       }
     }, 1800);

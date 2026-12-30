@@ -71,7 +71,7 @@ flowchart TD
 ## ✨ Key Features
 
 ### 🧠 1. Dynamic AI Question Synthesis & Strict JSON Schema
-- **Google Gemini 1.5 Engine** with automated fallback cascade (`gemini-1.5-flash` $\to$ `gemini-1.5-pro` $\to$ `gemini-3.6-flash`).
+- **Google Gemini Engine** with automated fallback cascade (`gemini-2.5-flash` $\to$ `gemini-2.0-flash` $\to$ `gemini-1.5-flash` $\to$ `gemini-1.5-pro`).
 - Ingests candidate profile (Target Job Role, Experience Level, Core Tech Stack) and optional uploaded PDF Resume text.
 - Generates a balanced 15-question technical assessment:
   - **10 Multiple Choice Questions (MCQs)** with 4 distinct options.
@@ -105,9 +105,9 @@ flowchart TD
 ![Dual Token Auth Flow](img/dual_token_auth_flow.png)
 - **Google OAuth 2.0**: Single Sign-On via Passport.js strategy.
 - **Dual-Token JWT Rotation**:
-  - Short-lived **15-minute Access Token** passed via `Authorization: Bearer` in memory (mitigating XSS).
-  - Long-lived **7-day Refresh Token** stored in an `httpOnly, secure, sameSite: none` cookie (mitigating CSRF).
-  - **Silent Refresh Interceptor**: Axios interceptor automatically catches 401s and refreshes tokens transparently.
+  - Short-lived **15-minute Access Token** stored strictly in JS memory and passed via `Authorization: Bearer` (mitigating XSS).
+  - Long-lived **7-day Refresh Token** rotated on every `/api/auth/refresh` call inside an `httpOnly, secure, sameSite: none` cookie (cookie-only, never leaked in URL query params).
+  - **Single-Flight Silent Refresh Interceptor**: Axios interceptor queues concurrent 401 retries behind one refresh call.
 - **IDOR Protection:** All session queries and submissions validate `userId === req.user.userId`.
 - **Submission Idempotency:** Guard prevents duplicate grading attempts and score manipulation.
 - **Rate Limiting:** `express-rate-limit` enforces quotas on AI generation endpoints (max 15 requests / 15 minutes).
