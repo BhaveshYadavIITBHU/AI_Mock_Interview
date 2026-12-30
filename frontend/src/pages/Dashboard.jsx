@@ -4,7 +4,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
   BarChart, Bar
 } from 'recharts';
-import api from '../api';
+import api, { getAccessToken, refreshAccessToken } from '../api';
 
 export default function Dashboard() {
   const [searchParams] = useSearchParams();
@@ -15,26 +15,27 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const urlToken = searchParams.get('token');
     const isNew = searchParams.get('isNew');
 
-    if (urlToken) {
-      localStorage.setItem('accessToken', urlToken);
-      setIsAuthenticated(true);
-
-      if (isNew) {
-        navigate('/profile', { replace: true });
-      } else {
-        navigate('/dashboard', { replace: true });
-      }
-    } else {
-      const savedToken = localStorage.getItem('accessToken');
-      if (savedToken) {
+    const ensureSession = async () => {
+      if (getAccessToken()) {
         setIsAuthenticated(true);
-      } else {
+        if (isNew) navigate('/profile', { replace: true });
+        return;
+      }
+
+      try {
+        await refreshAccessToken();
+        setIsAuthenticated(true);
+        if (isNew) {
+          navigate('/profile', { replace: true });
+        }
+      } catch {
         navigate('/');
       }
-    }
+    };
+
+    ensureSession();
   }, [searchParams, navigate]);
 
   useEffect(() => {

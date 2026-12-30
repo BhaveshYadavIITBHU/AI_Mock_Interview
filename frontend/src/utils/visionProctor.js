@@ -77,6 +77,11 @@ export async function analyzeFrame(model, videoElement) {
           type: 'CELL_PHONE',
           message: 'Mobile device detected in frame'
         });
+      } else if (pred.class === 'laptop') {
+        violations.push({
+          type: 'LAPTOP',
+          message: 'Secondary laptop detected in frame'
+        });
       } else if (pred.class === 'book') {
         violations.push({
           type: 'NOTES',

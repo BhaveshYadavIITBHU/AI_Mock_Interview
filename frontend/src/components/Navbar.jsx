@@ -1,54 +1,60 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import api from '../api';
+import api, { clearAccessToken, getAccessToken, refreshAccessToken } from '../api';
 
 export default function Navbar() {
   const [user, setUser] = useState(null);
   const navigate = useNavigate();
-  const location = useLocation(); 
+  const location = useLocation();
 
   useEffect(() => {
-    // Check for a fresh token every time the route changes or URL parameters update
-    const token = localStorage.getItem('accessToken');
+    let active = true;
 
-    if (token) {
-      api.get('/api/auth/me')
-        .then(res => setUser(res.data))
-        .catch(() => {
-            // If token is expired or invalid, clear everything out
-            localStorage.removeItem('accessToken');
-            setUser(null);
-        });
-    } else {
-      // Ensure user state is cleared if no token is found
-      setUser(null);
-    }
-  }, [location.pathname, location.search]); 
+    const syncUser = async () => {
+      try {
+        if (!getAccessToken()) {
+          await refreshAccessToken();
+        }
+        const res = await api.get('/api/auth/me');
+        if (active) setUser(res.data);
+      } catch {
+        clearAccessToken();
+        if (active) setUser(null);
+      }
+    };
+
+    syncUser();
+
+    const onAuthChange = () => {
+      if (!getAccessToken()) {
+        setUser(null);
+      }
+    };
+    window.addEventListener('authChange', onAuthChange);
+
+    return () => {
+      active = false;
+      window.removeEventListener('authChange', onAuthChange);
+    };
+  }, [location.pathname, location.search]);
 
   const handleGoogleLogin = () => {
-    // Dynamically reads the environment variable from Vercel deployment configs
-    const backendUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD 
-        ? 'https://ai-mock-interview-xnfn.onrender.com' 
+    const backendUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD
+        ? 'https://ai-mock-interview-xnfn.onrender.com'
         : 'http://localhost:5000');
     window.location.href = `${backendUrl}/api/auth/google`;
   };
 
   const handleLogout = async () => {
-    // 1. Inform the backend to clear the HTTP-only refresh token cookie
     try {
       await api.post('/api/auth/logout');
     } catch (err) {
       console.warn("Logout request failed:", err);
     }
 
-    // 2. Clear Local Storage Tokens
-    localStorage.removeItem('accessToken');
+    clearAccessToken();
     setUser(null);
-    
-    // 3. Broadcast a global logout event to sync cross-component states instantly
     window.dispatchEvent(new Event('authChange'));
-    
-    // 4. Redirect back to home
     navigate('/');
   };
 

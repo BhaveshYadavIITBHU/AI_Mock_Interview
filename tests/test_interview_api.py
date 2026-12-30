@@ -1,63 +1,80 @@
-import pytest
+from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Characterization Tests & Known Bugs Suite for AI Mock Interview Platform
-# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read_text(rel_path: str) -> str:
+    return (ROOT / rel_path).read_text(encoding="utf-8")
+
 
 def test_auth_token_structure():
-    """Verify dual token structure: 15-minute access, 7-day refresh."""
-    access_ttl_min = 15
-    refresh_ttl_days = 7
-    assert access_ttl_min == 15
-    assert refresh_ttl_days == 7
+    """Verify dual token TTLs, rotation, cookie-only refresh, and no URL accessToken leak."""
+    auth_js = read_text("backend/src/routes/auth.js")
+    assert "expiresIn: '15m'" in auth_js
+    assert "expiresIn: '7d'" in auth_js
+    assert "?token=" not in auth_js
+    assert "req.body?.refreshToken" not in auth_js
+    assert "issueTokenPair(res, decoded.userId)" in auth_js
 
-def test_proctoring_strike_escalation():
-    """Verify that proctoring correctly terminates on the 3rd strike."""
-    strikes = 0
-    terminated = False
-    for violation in ["tab_switch", "blur", "fullscreen_exit"]:
-        strikes += 1
-        if strikes >= 3:
-            terminated = True
-    assert strikes == 3
-    assert terminated is True
 
-def test_idor_protection_logic():
-    """Ensure sessions cannot be accessed by unauthorized user IDs."""
-    session = {"id": "session-123", "userId": "owner-456"}
-    req_user_id = "attacker-789"
-    allowed = (session["userId"] == req_user_id)
-    assert allowed is False
+def test_frontend_uses_in_memory_token_and_single_flight_refresh():
+    """Verify access tokens are held in memory (not localStorage) with single-flight refresh."""
+    api_js = read_text("frontend/src/api.js")
+    assert "localStorage." not in api_js
+    assert "refreshPromise" in api_js
+    assert "error.response.status === 401" in api_js
 
-def test_score_tier_mapping():
-    """Verify placement tier boundaries: >=80 Ready, 60-79 Proficient, <60 Practice."""
-    def get_tier(score):
-        if score >= 80: return "Placement Ready"
-        if score >= 60: return "Proficient"
-        return "Needs Practice"
-    assert get_tier(85) == "Placement Ready"
-    assert get_tier(72) == "Proficient"
-    assert get_tier(45) == "Needs Practice"
 
-@pytest.mark.xfail(strict=True, reason="BUG: interview.submit sets score before updating questions; non-transactional Promise.all leaves DB inconsistent if connection fails.")
-def test_atomic_grading_transaction():
-    """Known Bug: Submission route updates interview.score then uses Promise.all without $transaction."""
-    is_transactional = False  # Real code uses sequential await prisma.interview.update then Promise.all
-    assert is_transactional is True
+def test_auth_middleware_returns_401_for_invalid_jwt():
+    """Verify expired/invalid JWTs return HTTP 401 rather than 403."""
+    mw_js = read_text("backend/src/middleware/authMiddleware.js")
+    assert "return res.status(401)" in mw_js
+    assert "status(403)" not in mw_js
 
-@pytest.mark.xfail(strict=True, reason="BUG: CORS origin callback allows any origin in else fallback branch, defeating whitelist.")
+
+def test_atomic_grading_transaction_and_race_guard():
+    """Verify grading uses atomic updateMany claim inside prisma.$transaction and clamps scores."""
+    interview_js = read_text("backend/src/routes/interview.js")
+    assert "prisma.$transaction" in interview_js
+    assert "tx.interview.updateMany" in interview_js
+    assert "score: null" in interview_js
+    assert "activeGradings" in interview_js
+    assert "clampNumber" in interview_js
+
+
 def test_cors_strict_enforcement():
-    """Known Bug: server.js line 27 has callback(null, true) in both branches."""
-    def is_cors_secure(origin, whitelist):
-        # Current implementation in server.js:
-        # if (!origin || whitelist.includes(origin) || process.env.NODE_ENV !== 'production') callback(null, true)
-        # else callback(null, true) <-- BUG
-        callback_res = True  # Always allows
-        return callback_res is False
-    assert is_cors_secure("https://malicious-site.com", ["https://ai-mock-interview-blue-eight.vercel.app"]) is True
+    """Verify server.js rejects disallowed origins instead of always calling callback(null, true)."""
+    server_js = read_text("backend/src/server.js")
+    assert "not allowed by CORS" in server_js
+    assert "allowedPreviewPattern" in server_js
 
-@pytest.mark.xfail(strict=True, reason="BUG: GET /api/interview/history returns all questions for all sessions unpaginated.")
-def test_history_pagination():
-    """Known Bug: interview.js history route uses findMany without take/skip pagination."""
-    has_pagination = False  # Code has no limit / cursor
-    assert has_pagination is True
+
+def test_history_pagination_present():
+    """Verify GET /api/interview/history supports skip/take pagination capped safely."""
+    interview_js = read_text("backend/src/routes/interview.js")
+    assert "skip" in interview_js
+    assert "take: limit" in interview_js
+    assert "totalPages" in interview_js
+
+
+def test_proctoring_handles_all_vision_violation_types():
+    """Verify vision proctor detects cell phone, laptop, and book and Session handles all of them."""
+    proctor_js = read_text("frontend/src/utils/visionProctor.js")
+    session_jsx = read_text("frontend/src/pages/Session.jsx")
+    for vtype in ("ABSENT", "MULTIPLE_PERSONS", "CELL_PHONE", "LAPTOP", "NOTES"):
+        assert vtype in proctor_js
+        assert vtype in session_jsx
+
+
+def test_shared_prisma_singleton_and_no_docker_fallback_secrets():
+    """Verify Prisma singleton is shared and docker-compose has no fallback JWT secrets."""
+    passport_js = read_text("backend/src/config/passport.js")
+    auth_js = read_text("backend/src/routes/auth.js")
+    interview_js = read_text("backend/src/routes/interview.js")
+    compose_yml = read_text("docker-compose.yml")
+
+    assert "require('../lib/prisma')" in passport_js
+    assert "require('../lib/prisma')" in auth_js
+    assert "require('../lib/prisma')" in interview_js
+    assert "secret_jwt_key_fallback" not in compose_yml
+    assert "secret_jwt_refresh_key_fallback" not in compose_yml

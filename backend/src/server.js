@@ -19,13 +19,20 @@ const allowedOrigins = [
     'https://ai-mock-interview-xnfn.onrender.com'
 ].filter(Boolean);
 
+const allowedPreviewPattern = /^https:\/\/ai-mock-interview[a-z0-9-]*\.vercel\.app$/;
+
 app.use(cors({
     origin: (origin, callback) => {
-        // Allow requests with no origin (e.g. mobile apps, curl) or allowed origins
-        if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+        // Allow requests with no origin (e.g. mobile apps, curl) or explicitly whitelisted origins
+        if (
+            !origin ||
+            allowedOrigins.includes(origin) ||
+            allowedPreviewPattern.test(origin) ||
+            process.env.NODE_ENV !== 'production'
+        ) {
             callback(null, true);
         } else {
-            callback(null, true); // Fallback gracefully for preview deployments
+            callback(new Error(`Origin ${origin} not allowed by CORS`));
         }
     },
     credentials: true
